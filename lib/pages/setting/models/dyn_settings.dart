@@ -4,6 +4,7 @@ import 'package:PiliPlus/models/dynamics/result.dart'
     show DynamicsDataModel, ItemModulesModel;
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/services/push_notification_service.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -13,6 +14,16 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide RefreshIndicator;
 
 List<SettingsModel> get dynSettings => [
+  SwitchModel(
+    title: '实时推送模式',
+    subtitle: '前台服务每2分钟检查动态与消息（通知栏常驻、更耗电）；关闭则每15分钟后台检查',
+    leading: const Icon(Icons.notifications_active_outlined),
+    setKey: SettingBoxKey.pushRealtimeMode,
+    defaultVal: false,
+    onChanged: (value) => value
+        ? PushNotificationService.startRealtime()
+        : PushNotificationService.stopRealtime(),
+  ),
   SplitModel(
     normalModel: const NormalModel.split(
       title: '检查未读动态',
