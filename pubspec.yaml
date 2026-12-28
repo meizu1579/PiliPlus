@@ -98,6 +98,8 @@ dependencies:
       url: https://github.com/bggRGjQaUbCoE/flutter_html.git
       ref: dev
   flutter_inappwebview: ^6.1.5
+  flutter_foreground_task: ^11.0.3
+  flutter_local_notifications: ^23.2.0
   flutter_smart_dialog:
     git:
       url: https://github.com/bggRGjQaUbCoE/flutter_smart_dialog.git
@@ -181,6 +183,7 @@ dependencies:
   webview_platform_interface: ^1.4.9
   win32: ^6.3.0
   window_manager: ^0.7.2
+  workmanager: ^0.10.11
 
 dependency_overrides:
   flutter_inappwebview_android:
