@@ -68,9 +68,11 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
             }
             return false;
           },
-          child: Obx(
-            () => _buildUpPanel(_dynamicsController.loadingState.value),
-          ),
+          child: Obx(() {
+            // Rebuild highlight when UP selection changes by swipe.
+            _dynamicsController.currentMidRx.value;
+            return _buildUpPanel(_dynamicsController.loadingState.value);
+          }),
         ),
       ),
     );
@@ -123,12 +125,30 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
     Widget? leading;
     Widget actions;
 
-    Widget child = tabBarView(
-      controller: _dynamicsController.tabController,
-      children: DynamicsTabType.values
-          .map((e) => DynamicsTabPage(dynamicsType: e))
-          .toList(),
-    );
+    // When a specific UP is selected, horizontal swipes switch between
+    // followed UPs (official-app behaviour) instead of switching the
+    // dynamics type tab. On 全部动态 the tab swipe stays as before.
+    Widget child = Obx(() {
+      final upSelected = _dynamicsController.currentMidRx.value != -1;
+      final view = tabBarView(
+        controller: _dynamicsController.tabController,
+        physics: upSelected ? const NeverScrollableScrollPhysics() : null,
+        children: DynamicsTabType.values
+            .map((e) => DynamicsTabPage(dynamicsType: e))
+            .toList(),
+      );
+      if (!upSelected) return view;
+      return GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragEnd: (details) {
+          final velocity = details.primaryVelocity ?? 0;
+          if (velocity.abs() < 200) return;
+          // Swipe left -> next UP, swipe right -> previous UP.
+          _dynamicsController.swipeToAdjacentUp(velocity < 0 ? 1 : -1);
+        },
+        child: view,
+      );
+    });
 
     switch (upPanelPosition) {
       case .top:
