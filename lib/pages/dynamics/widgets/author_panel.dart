@@ -84,7 +84,7 @@ class AuthorPanel extends StatelessWidget {
                   moduleAuthor.pubTs,
                   format: DateFormatUtils.longFormatDs,
                 )
-              : DateFormatUtils.dateFormat(moduleAuthor.pubTs)
+              : DateFormatUtils.specificFormat(moduleAuthor.pubTs)
         : moduleAuthor.pubTime;
 
     Widget? pubTs;

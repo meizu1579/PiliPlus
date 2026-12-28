@@ -126,7 +126,7 @@ Widget _forwardAuthor({
                 moduleAuthor.pubTs,
                 format: DateFormatUtils.longFormatDs,
               )
-            : DateFormatUtils.dateFormat(moduleAuthor.pubTs),
+            : DateFormatUtils.specificFormat(moduleAuthor.pubTs),
         style: TextStyle(
           color: theme.colorScheme.outline,
           fontSize: theme.textTheme.labelSmall!.fontSize,

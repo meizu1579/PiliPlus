@@ -1,6 +1,7 @@
 abstract final class Constants {
   static const appName = 'PiliPlus';
-  static const sourceCodeUrl = 'https://github.com/bggRGjQaUbCoE/PiliPlus';
+  // Custom 版源码与更新检测指向 fork，避免跳到上游正版
+  static const sourceCodeUrl = 'https://github.com/meizu1579/PiliPlus';
 
   // 27eb53fc9058f8c3  移动端 Android
   // 4409e2ce8ffd12b8  HD版

@@ -59,7 +59,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       color: needBg ? colorScheme.surface : null,
       child: SizedBox(
         width: isTop ? null : 64,
-        height: isTop ? 92 : null,
+        height: isTop ? 76 : null,
         child: NotificationListener<ScrollEndNotification>(
           onNotification: (notification) {
             final metrics = notification.metrics;
@@ -125,87 +125,31 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
     Widget? leading;
     Widget actions;
 
-    // Official-app behaviour: horizontal swipes on the dynamics
-    // content switch between followed UPs (including from 全部动态
-    // to the first UP); dynamics type tabs switch by tap only.
-    Widget child = Obx(() {
-      _dynamicsController.currentMidRx.value;
-      final view = tabBarView(
+    // Original PiliPlus layout, plus: horizontal swipes on the
+    // dynamics content switch between followed UPs (including from
+    // 全部动态 to the first UP); dynamics type tabs switch by tap only.
+    Widget child = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (velocity.abs() < 200) return;
+        // Swipe left -> next UP, swipe right -> previous UP.
+        _dynamicsController.swipeToAdjacentUp(velocity < 0 ? 1 : -1);
+      },
+      child: tabBarView(
         controller: _dynamicsController.tabController,
         physics: const NeverScrollableScrollPhysics(),
         children: DynamicsTabType.values
             .map((e) => DynamicsTabPage(dynamicsType: e))
             .toList(),
-      );
-      return GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onHorizontalDragEnd: (details) {
-          final velocity = details.primaryVelocity ?? 0;
-          if (velocity.abs() < 200) return;
-          // Swipe left -> next UP, swipe right -> previous UP.
-          _dynamicsController.swipeToAdjacentUp(velocity < 0 ? 1 : -1);
-        },
-        child: view,
-      );
-    });
+      ),
+    );
 
     switch (upPanelPosition) {
       case .top:
         child = Column(
           children: [
             upPanelPart(colorScheme),
-            // Official style: selected-UP header bar with close button.
-            Obx(() {
-              final name = _dynamicsController.currentMidRx.value == -1
-                  ? null
-                  : _dynamicsController.currentUpName;
-              if (name == null) return const SizedBox.shrink();
-              return Container(
-                height: 44,
-                padding: const .only(left: 16, right: 4),
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(
-                      color: colorScheme.outline.withValues(alpha: 0.12),
-                    ),
-                    bottom: BorderSide(
-                      color: colorScheme.outline.withValues(alpha: 0.12),
-                    ),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Text(
-                      '$name的动态',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: .w600,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const .symmetric(horizontal: 6, vertical: 1),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xFFFB7299)),
-                        borderRadius: .circular(4),
-                      ),
-                      child: const Text(
-                        '特别关注',
-                        style: TextStyle(
-                          color: Color(0xFFFB7299),
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => _dynamicsController.onSelectUp(-1),
-                    ),
-                  ],
-                ),
-              );
-            }),
             Expanded(child: child),
           ],
         );
@@ -251,12 +195,8 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                 isScrollable: true,
                 tabAlignment: .start,
                 dividerColor: Colors.transparent,
-                labelColor: const Color(0xFFFB7299),
-                indicator: BoxDecoration(
-                  color: const Color(0xFFFB7299).withValues(alpha: 0.12),
-                  borderRadius: .circular(8),
-                ),
-                indicatorSize: .tab,
+                labelColor: colorScheme.primary,
+                indicatorColor: colorScheme.primary,
                 controller: _dynamicsController.tabController,
                 unselectedLabelColor: colorScheme.onSurface,
                 labelStyle:

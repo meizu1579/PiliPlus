@@ -19,28 +19,33 @@ abstract final class DateFormatUtils {
 
     final now = DateTime.now();
     final date = DateTime.fromMillisecondsSinceEpoch(time * 1000);
-    final diff = now.difference(date);
 
-    final diffInMins = diff.inMinutes;
-    if (diffInMins < 1) return '刚刚';
-    if (diffInMins < 60) return '$diffInMins分钟前';
-
-    final diffInHours = diff.inHours;
-    if (diffInHours < 24) return '$diffInHours小时前';
-
+    // Show the concrete time instead of a relative one
+    // (e.g. '今天 10:23' rather than '6小时前').
     final today = DateTime(now.year, now.month, now.day);
     final dateDay = DateTime(date.year, date.month, date.day);
     final dayDiff = today.difference(dateDay).inDays;
+    if (dayDiff == 0) {
+      return '今天 ${_twoDigits(date.hour)}:${_twoDigits(date.minute)}';
+    }
     if (dayDiff == 1) {
       return '昨天 ${_twoDigits(date.hour)}:${_twoDigits(date.minute)}';
     }
-    if (dayDiff < 4) {
-      return '$dayDiff天前';
-    }
     final DateFormat sdf = now.year == date.year
-        ? short ?? shortFormat
-        : long ?? longFormat;
+        ? short ?? _shortFormatD
+        : long ?? longFormatD;
     return sdf.format(date);
+  }
+
+  /// Concrete date-time, e.g. `12-28 10:11` (`2025-12-28 10:11` when
+  /// not in the current year), instead of relative labels like `6小时前`.
+  static String specificFormat(int? time) {
+    if (time == null || time == 0) {
+      return '';
+    }
+    final date = DateTime.fromMillisecondsSinceEpoch(time * 1000);
+    return (DateTime.now().year == date.year ? _shortFormatD : longFormatD)
+        .format(date);
   }
 
   static String _twoDigits(int n) => n.toString().padLeft(2, '0');
