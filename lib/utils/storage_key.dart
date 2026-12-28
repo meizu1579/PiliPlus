@@ -75,6 +75,7 @@ abstract final class SettingBoxKey {
       previewQuality = 'previewQuality',
       checkDynamic = 'checkDynamic',
       pushRealtimeMode = 'pushRealtimeMode',
+      pushRealtimeIntervalMin = 'pushRealtimeIntervalMin',
       dynamicPeriod = 'dynamicPeriod',
       schemeVariant = 'schemeVariant',
       showViewPoints = 'showViewPoints',

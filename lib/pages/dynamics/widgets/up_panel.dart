@@ -52,7 +52,7 @@ class _UpPanelState extends State<UpPanel> {
             onSecondaryTap: PlatformUtils.isMobile ? null : toFollowPage,
             child: Container(
               alignment: .center,
-              height: isTop ? 92 : 60,
+              height: isTop ? 76 : 60,
               padding: isTop ? const .only(left: 12, right: 6) : null,
               child: Text.rich(
                 textAlign: .center,
@@ -150,8 +150,8 @@ class _UpPanelState extends State<UpPanel> {
           color: Color(0xFF5CB67B),
         ),
         child: Image.asset(
-          width: 52,
-          height: 52,
+          width: 38,
+          height: 38,
           cacheWidth: 38.cacheSize(context),
           Assets.logo2,
           color: Colors.white,
@@ -161,39 +161,25 @@ class _UpPanelState extends State<UpPanel> {
       avatar = Padding(
         padding: const .symmetric(horizontal: 4),
         child: NetworkImgLayer(
-          width: 52,
-          height: 52,
+          width: 38,
+          height: 38,
           src: item.face,
           type: .avatar,
         ),
       );
-      if (currentMid == item.mid && !isAll) {
-        avatar = Container(
-          decoration: BoxDecoration(
-            shape: .circle,
-            border: Border.all(color: const Color(0xFFFB7299), width: 2),
-          ),
-          child: avatar,
-        );
-      }
       if (isLive) {
         avatar = Stack(
           clipBehavior: .none,
-          alignment: .bottomCenter,
           children: [
             avatar,
             Positioned(
-              bottom: -6,
-              child: Container(
-                padding: const .symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFB7299),
-                  borderRadius: .circular(8),
-                ),
-                child: const Text(
-                  '直播中',
-                  style: TextStyle(color: Colors.white, fontSize: 10),
-                ),
+              top: isLive && !isTop ? -5 : 0,
+              right: -6,
+              child: Badge(
+                label: const Text(' Live '),
+                textColor: theme.colorScheme.onSecondaryContainer,
+                backgroundColor: theme.colorScheme.secondaryContainer
+                    .withValues(alpha: 0.75),
               ),
             ),
           ],
@@ -217,8 +203,8 @@ class _UpPanelState extends State<UpPanel> {
     }
 
     return SizedBox(
-      height: 92,
-      width: isTop ? 76 : null,
+      height: 76,
+      width: isTop ? 70 : null,
       child: InkWell(
         onTap: () {
           feedBack();
@@ -232,7 +218,7 @@ class _UpPanelState extends State<UpPanel> {
         onLongPress: !isAll ? toMemberPage : null,
         onSecondaryTap: !isAll && !PlatformUtils.isMobile ? toMemberPage : null,
         child: Opacity(
-          opacity: 1,
+          opacity: isCurrent ? 1 : 0.6,
           child: Column(
             spacing: 4,
             mainAxisSize: .min,
@@ -248,8 +234,8 @@ class _UpPanelState extends State<UpPanel> {
                   overflow: .ellipsis,
                   style: TextStyle(
                     color: currentMid == item.mid
-                        ? const Color(0xFFFB7299)
-                        : theme.colorScheme.onSurface,
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.outline,
                     height: 1.1,
                     fontSize: 12.5,
                   ),

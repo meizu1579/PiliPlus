@@ -52,7 +52,8 @@ void pushRealtimeCallback() {
   FlutterForegroundTask.setTaskHandler(_RealtimeTaskHandler());
 }
 
-/// Realtime mode: a foreground service polls every 2 minutes.
+/// Realtime mode: a foreground service polls every minute by default
+/// (customisable 1-30 minutes in dynamics settings).
 /// Costs a persistent notification and more battery than the
 /// 15-minute WorkManager baseline; toggled in dynamics settings.
 class _RealtimeTaskHandler extends TaskHandler {
@@ -63,6 +64,15 @@ class _RealtimeTaskHandler extends TaskHandler {
     _running = true;
     try {
       await PushNotificationService.runCheck();
+      // The persistent realtime notification also shows the specific
+      // UP/message instead of staying on the generic "检查中" text.
+      final last = PushNotificationService.lastShown;
+      if (last != null) {
+        await FlutterForegroundTask.updateService(
+          notificationTitle: last.$1,
+          notificationText: last.$2,
+        );
+      }
     } catch (_) {
     } finally {
       _running = false;
@@ -80,14 +90,22 @@ class _RealtimeTaskHandler extends TaskHandler {
 }
 
 abstract final class PushNotificationService {
+  /// Custom realtime polling interval in minutes (default 1).
+  static int get intervalMinutes {
+    final v = GStorage.setting.get(SettingBoxKey.pushRealtimeIntervalMin);
+    if (v is int && v >= 1 && v <= 30) return v;
+    return 1;
+  }
+
   static Future<void> startRealtime() async {
     if (!Platform.isAndroid) return;
+    final interval = intervalMinutes;
     FlutterForegroundTask.initCommunicationPort();
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'piliplus_realtime_push',
         channelName: '实时推送',
-        channelDescription: '实时模式运行中，每2分钟检查动态与消息',
+        channelDescription: '实时模式运行中，每$interval分钟检查动态与消息',
         onlyAlertOnce: true,
       ),
       iosNotificationOptions: const IOSNotificationOptions(
@@ -95,23 +113,24 @@ abstract final class PushNotificationService {
         playSound: false,
       ),
       foregroundTaskOptions: ForegroundTaskOptions(
-        eventAction: ForegroundTaskEventAction.repeat(120000),
+        eventAction: ForegroundTaskEventAction.repeat(interval * 60000),
         autoRunOnBoot: false,
         autoRunOnMyPackageReplaced: false,
         allowWakeLock: true,
         allowWifiLock: true,
       ),
     );
+    // Stop+start (not restart) so a changed custom interval and the
+    // notification text definitely take effect.
     if (await FlutterForegroundTask.isRunningService) {
-      await FlutterForegroundTask.restartService();
-    } else {
-      await FlutterForegroundTask.startService(
-        serviceId: 257,
-        notificationTitle: 'PiliPlus 实时推送运行中',
-        notificationText: '每2分钟检查关注动态与消息未读',
-        callback: pushRealtimeCallback,
-      );
+      await FlutterForegroundTask.stopService();
     }
+    await FlutterForegroundTask.startService(
+      serviceId: 257,
+      notificationTitle: 'PiliPlus 实时推送运行中',
+      notificationText: '每$interval分钟检查关注动态与消息未读',
+      callback: pushRealtimeCallback,
+    );
   }
 
   static Future<void> stopRealtime() async {
@@ -170,26 +189,110 @@ abstract final class PushNotificationService {
     }
   }
 
+  static int _notificationSeq = 0;
+
+  /// Most recent specific notification, mirrored onto the persistent
+  /// realtime-mode notification.
+  static (String, String)? lastShown;
+
   static Future<void> _show(String title, String body) async {
+    lastShown = (title, body);
     final plugin = FlutterLocalNotificationsPlugin();
     await plugin.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('ic_notification_icon'),
       ),
     );
+    // Unique id per notification: several new dynamics/messages found in
+    // one round must stack, not overwrite each other.
+    _notificationSeq = (_notificationSeq + 1) % 1000;
+    final id =
+        (DateTime.now().millisecondsSinceEpoch ~/ 1000 % 100000) * 1000 +
+        _notificationSeq;
     await plugin.show(
-      id: DateTime.now().millisecondsSinceEpoch ~/ 1000 % 100000,
+      id: id,
       title: title,
       body: body,
-      notificationDetails: const NotificationDetails(
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           _channelName,
           importance: Importance.high,
           priority: Priority.high,
+          // Unique group per notification: Android must not fold
+          // several UP/message notifications into one bundle.
+          groupKey: 'piliplus_$id',
+          setAsGroupSummary: false,
+          // Expanded view shows the full UP/message text, not one line.
+          styleInformation: BigTextStyleInformation(body),
         ),
       ),
     );
+  }
+
+  static Map<String, dynamic> _map(dynamic v) =>
+      v is Map ? v.cast<String, dynamic>() : const {};
+
+  static String _str(dynamic v) => v is String ? v.trim() : '';
+
+  static String _clip(String text, [int max = 300]) {
+    final t = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return t.length <= max ? t : '${t.substring(0, max)}…';
+  }
+
+  /// Specific text for one dynamic: which UP, what kind, and the actual
+  /// title/body — never just "共 N 条新动态".
+  static (String, String) _dynamicText(Map<String, dynamic> item) {
+    final modules = _map(item['modules']);
+    final author = _str(_map(modules['module_author'])['name']);
+    final name = author.isEmpty ? '关注的UP' : author;
+    final dynamic = _map(modules['module_dynamic']);
+    final major = _map(dynamic['major']);
+    final desc = _str(_map(dynamic['desc'])['text']);
+    final opus = _map(major['opus']);
+    final opusText = [
+      _str(opus['title']),
+      _str(_map(opus['summary'])['text']),
+    ].where((e) => e.isNotEmpty).join(' ');
+    var liveTitle = _str(_map(major['live'])['title']);
+    if (liveTitle.isEmpty) {
+      try {
+        final content = jsonDecode(_str(_map(major['live_rcmd'])['content']));
+        liveTitle = _str(_map(_map(content)['live_play_info'])['title']);
+      } catch (_) {}
+    }
+    final orig = _map(item['orig']);
+    final origText = orig.isEmpty ? '' : _dynamicText(orig).$2;
+    final content = [
+      _str(_map(major['archive'])['title']),
+      _str(_map(major['ugc_season'])['title']),
+      _str(_map(major['pgc'])['title']),
+      _str(_map(major['courses'])['title']),
+      opusText,
+      liveTitle,
+      _str(_map(major['common'])['title']),
+      _str(_map(major['music'])['title']),
+      _str(_map(major['medialist'])['title']),
+      desc,
+      origText,
+    ].firstWhere((e) => e.isNotEmpty, orElse: () => '');
+    final kind = switch (_str(item['type'])) {
+      'DYNAMIC_TYPE_AV' || 'DYNAMIC_TYPE_UGC_SEASON' => '投稿了视频',
+      'DYNAMIC_TYPE_DRAW' => '发了图文动态',
+      'DYNAMIC_TYPE_ARTICLE' => '发了专栏',
+      'DYNAMIC_TYPE_FORWARD' => '转发了动态',
+      'DYNAMIC_TYPE_LIVE' || 'DYNAMIC_TYPE_LIVE_RCMD' => '开播了',
+      'DYNAMIC_TYPE_PGC' || 'DYNAMIC_TYPE_PGC_UNION' => '番剧更新',
+      'DYNAMIC_TYPE_MUSIC' => '发了音乐',
+      _ => '发了新动态',
+    };
+    // Body carries the specific content; if the UP also wrote text
+    // alongside a video/article title, keep both.
+    final body = [
+      content,
+      if (desc.isNotEmpty && desc != content) desc,
+    ].where((e) => e.isNotEmpty).join('\n');
+    return ('$name $kind', body.isEmpty ? '点击打开 PiliPlus 查看' : _clip(body));
   }
 
   static Future<Map<String, dynamic>> _get(
@@ -213,7 +316,108 @@ abstract final class PushNotificationService {
     if (data['code'] != 0) {
       throw StateError('$url code=${data['code']} ${data['message']}');
     }
-    return (data['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    return _map(data['data']);
+  }
+
+  /// Like [_get] but for endpoints whose `data` is a list (system msgs).
+  static Future<dynamic> _getRaw(Dio dio, String url, String cookie) async {
+    final res = await dio.get<Map<String, dynamic>>(
+      url,
+      options: Options(
+        headers: {
+          'Cookie': cookie,
+          'Referer': 'https://www.bilibili.com/',
+          'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+              'AppleWebKit/537.36 Chrome/120.0 Safari/537.36',
+        },
+      ),
+    );
+    final data = res.data ?? {};
+    if (data['code'] != 0) {
+      throw StateError('$url code=${data['code']} ${data['message']}');
+    }
+    return data['data'];
+  }
+
+  /// Fetch the newest [count] entries of one message category and show
+  /// each with the specific sender and content. Returns false when the
+  /// detail fetch failed so the caller can fall back to a count summary.
+  static Future<bool> _showMessageDetails(
+    Dio dio,
+    String cookie,
+    String kind,
+    int count,
+  ) async {
+    const base = 'platform=web&build=0&mobi_app=web&web_location=333.40164';
+    try {
+      var shown = 0;
+      if (kind == 'sys_msg') {
+        final list = await _getRaw(
+          dio,
+          'https://message.bilibili.com/x/sys-msg/query_notify_list'
+          '?cursor=0&page_size=20&mobi_app=web&build=0&web_location=333.40164',
+          cookie,
+        );
+        for (final raw in (list as List? ?? []).take(count > 20 ? 20 : count)) {
+          final item = _map(raw);
+          var content = _str(item['content']);
+          try {
+            final decoded = jsonDecode(content);
+            if (decoded is Map && decoded['web'] is String) {
+              content = decoded['web'] as String;
+            }
+          } catch (_) {}
+          final title = _str(item['title']);
+          await _show(
+            title.isEmpty ? 'B站系统消息' : title,
+            _clip(content.isEmpty ? '点击打开 PiliPlus 查看' : content),
+          );
+          shown++;
+        }
+        return shown > 0;
+      }
+      final data = await _get(
+        dio,
+        'https://api.bilibili.com/x/msgfeed/$kind?$base',
+        cookie,
+      );
+      final items = kind == 'like'
+          ? (_map(data['latest'])['items'] as List? ?? [])
+          : (data['items'] as List? ?? []);
+      for (final raw in items.take(count > 20 ? 20 : count)) {
+        final item = _map(raw);
+        final content = _map(item['item']);
+        final String sender;
+        final String title;
+        final String body;
+        if (kind == 'like') {
+          final users = (item['users'] as List? ?? [])
+              .map((e) => _str(_map(e)['nickname']))
+              .where((e) => e.isNotEmpty)
+              .toList();
+          sender = users.isEmpty ? '有人' : users.first;
+          title = users.length > 1
+              ? '$sender 等${users.length}人点赞了你'
+              : '$sender 点赞了你';
+          body = _str(content['title']);
+        } else {
+          sender = _str(_map(item['user'])['nickname']);
+          title = kind == 'reply'
+              ? '${sender.isEmpty ? '有人' : sender} 回复了你'
+              : '${sender.isEmpty ? '有人' : sender} @了你';
+          body = _str(content['source_content']);
+        }
+        await _show(
+          title,
+          _clip(body.isEmpty ? '点击打开 PiliPlus 查看' : body),
+        );
+        shown++;
+      }
+      return shown > 0;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// One polling round. Also usable from the main isolate for testing.
@@ -251,20 +455,17 @@ abstract final class PushNotificationService {
       }
       state['seen'] = seen.toList().take(500).toList();
       if (!baseline && fresh.isNotEmpty) {
-        final names = <String>[];
-        for (final item in fresh.reversed) {
-          final author =
-              (((item['modules'] as Map?)?['module_author'] as Map?)?['name']
-                  as String?) ??
-              'UP';
-          if (!names.contains(author)) names.add(author);
+        // One separate notification per dynamic — never folded into a
+        // single summary. Each names the specific UP and shows the
+        // specific title/body. (Cap only guards a huge backlog.)
+        for (final item in fresh.take(20).toList().reversed) {
+          final (title, body) = _dynamicText(item);
+          await _show(title, body);
         }
-        await _show(
-          names.length == 1
-              ? '${names.first} 发新动态了'
-              : '${names.take(2).join('、')} 等${names.length}位UP发新动态',
-          '共 ${fresh.length} 条新动态，点击打开 PiliPlus 查看',
-        );
+        if (fresh.length > 20) {
+          final rest = fresh.skip(20).map((e) => _dynamicText(e).$1).join('、');
+          await _show('还有 ${fresh.length - 20} 条新动态', rest);
+        }
       }
     } catch (_) {}
 
@@ -284,13 +485,17 @@ abstract final class PushNotificationService {
       state['unread'] = cur;
       if (old != null) {
         const labels = {'reply': '回复', 'at': '@', 'like': '点赞', 'sys_msg': '系统'};
-        final parts = [
-          for (final e in labels.entries)
-            if (cur[e.key]! > ((old[e.key] as num?)?.toInt() ?? 0))
-              '${e.value}+${cur[e.key]! - ((old[e.key] as num?)?.toInt() ?? 0)}',
-        ];
-        if (parts.isNotEmpty) {
-          await _show('B站消息未读', parts.join('，'));
+        for (final e in labels.entries) {
+          final delta = cur[e.key]! - ((old[e.key] as num?)?.toInt() ?? 0);
+          if (delta <= 0) continue;
+          // Specific sender + content per message; count summary only
+          // as a fallback when the detail endpoint fails.
+          final shown = await _showMessageDetails(dio, cookie, e.key, delta);
+          if (!shown) {
+            await _show('B站${e.value}消息', '新增 $delta 条，点击打开 PiliPlus 查看');
+          } else if (delta > 20) {
+            await _show('还有 ${delta - 20} 条${e.value}消息', '点击打开 PiliPlus 查看全部');
+          }
         }
       }
     } catch (_) {}

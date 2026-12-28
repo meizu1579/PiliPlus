@@ -16,13 +16,20 @@ import 'package:material_ui/material_ui.dart' hide RefreshIndicator;
 List<SettingsModel> get dynSettings => [
   SwitchModel(
     title: '实时推送模式',
-    subtitle: '前台服务每2分钟检查动态与消息（通知栏常驻、更耗电）；关闭则每15分钟后台检查',
+    subtitle: '前台服务按下方间隔检查动态与消息（默认每1分钟，通知栏常驻、更耗电）；关闭则每15分钟后台检查',
     leading: const Icon(Icons.notifications_active_outlined),
     setKey: SettingBoxKey.pushRealtimeMode,
     defaultVal: false,
     onChanged: (value) => value
         ? PushNotificationService.startRealtime()
         : PushNotificationService.stopRealtime(),
+  ),
+  NormalModel(
+    title: '实时推送间隔',
+    getSubtitle: () =>
+        '当前每${PushNotificationService.intervalMinutes}分钟检查一次，点击自定义（1-30分钟）',
+    leading: const Icon(Icons.timer_outlined),
+    onTap: _showPushIntervalDialog,
   ),
   SplitModel(
     normalModel: const NormalModel.split(
@@ -90,6 +97,57 @@ List<SettingsModel> get dynSettings => [
     onChanged: (val) => ItemModulesModel.showDynInteraction = val,
   ),
 ];
+
+void _showPushIntervalDialog(BuildContext context, VoidCallback setState) {
+  String interval = PushNotificationService.intervalMinutes.toString();
+  showDialog(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('实时推送间隔'),
+      content: TextFormField(
+        autofocus: true,
+        initialValue: interval,
+        keyboardType: TextInputType.number,
+        onChanged: (value) => interval = value,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: const InputDecoration(
+          suffixText: '分钟',
+          helperText: '1-30 分钟，默认 1 分钟',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: Get.back,
+          child: Text(
+            '取消',
+            style: TextStyle(color: ColorScheme.of(context).outline),
+          ),
+        ),
+        TextButton(
+          onPressed: () async {
+            final val = int.tryParse(interval);
+            if (val == null || val < 1 || val > 30) {
+              SmartDialog.showToast('请输入 1-30 的分钟数');
+              return;
+            }
+            Get.back();
+            await GStorage.setting.put(
+              SettingBoxKey.pushRealtimeIntervalMin,
+              val,
+            );
+            setState();
+            // Apply immediately if realtime mode is on.
+            if (GStorage.setting.get(SettingBoxKey.pushRealtimeMode) == true) {
+              await PushNotificationService.startRealtime();
+            }
+            SmartDialog.showToast('已改为每$val分钟检查一次');
+          },
+          child: const Text('确定'),
+        ),
+      ],
+    ),
+  );
+}
 
 void _showDynDialog(BuildContext context) {
   String dynamicPeriod = Pref.dynamicPeriod.toString();
