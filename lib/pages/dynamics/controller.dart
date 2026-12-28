@@ -94,6 +94,16 @@ class DynamicsController
   /// 全部动态 (-1) followed by the UP panel order. Returns false when
   /// already at either end (more UPs are requested when hitting the
   /// end of the loaded list).
+  String? get currentUpName {
+    if (currentMid == -1) return null;
+    final upList = loadingState.value.dataOrNull?.upList;
+    if (upList == null) return null;
+    for (final item in upList) {
+      if (item.mid == currentMid) return item.uname;
+    }
+    return null;
+  }
+
   bool swipeToAdjacentUp(int direction) {
     final upList = loadingState.value.dataOrNull?.upList;
     if (upList == null || upList.isEmpty) return false;
@@ -110,7 +120,7 @@ class DynamicsController
     // Keep the selected avatar visible in the UP panel.
     if (scrollController.hasClients) {
       final position = scrollController.position;
-      final target = (next * 64.0).clamp(
+      final target = (next * 76.0).clamp(
         position.minScrollExtent,
         position.maxScrollExtent,
       );
