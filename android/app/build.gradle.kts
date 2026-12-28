@@ -66,11 +66,13 @@ android {
         }
         release {
             if (project.hasProperty("dev")) {
-                applicationIdSuffix = ".dev"
+                // Distinct package + label so this build coexists
+                // with the official PiliPlus installation.
+                applicationIdSuffix = ".custom"
                 resValue(
                     type = "string",
                     name = "app_name",
-                    value = "PiliPlus dev",
+                    value = "PiliPlus Custom",
                 )
             }
             proguardFiles(
