@@ -458,6 +458,9 @@ abstract final class PiliScheme {
 
   static const b23_tv = 'b23.tv';
   static const bili2233_cn = 'bili2233.cn';
+  // Bilibili share landing page domain; without interception the page
+  // forces downloading the official app instead of showing content.
+  static const lianhual_cn = 'lianhual.cn';
   static const bilibili = 'bilibili.com';
   static const bilibili_m = 'm.$bilibili';
   static const bilibili_t = 't.$bilibili';
@@ -483,7 +486,10 @@ abstract final class PiliScheme {
       }
     }
 
-    late final redirect = host.contains(b23_tv) || host.contains(bili2233_cn);
+    late final redirect =
+        host.contains(b23_tv) ||
+        host.contains(bili2233_cn) ||
+        host.contains(lianhual_cn);
 
     if (!host.contains(bilibili) && !redirect) {
       launchURL();
@@ -493,6 +499,9 @@ abstract final class PiliScheme {
     // redirect
     if (redirect) {
       String? redirectUrl = await UrlUtils.parseRedirectUrl(uri.toString());
+      // Share landing pages (lianhual.cn) usually return 200 HTML with
+      // the real target embedded instead of an HTTP redirect.
+      redirectUrl ??= await UrlUtils.parseShareLandingUrl(uri.toString());
       if (redirectUrl != null) {
         uri = Uri.parse(redirectUrl);
         host = uri.host;

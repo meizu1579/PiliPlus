@@ -29,6 +29,38 @@ abstract final class UrlUtils {
     return redirectUrl;
   }
 
+  /// Share landing pages (e.g. o.lianhual.cn) return 200 HTML that
+  /// pushes downloading the official app, with the real bilibili
+  /// target embedded in the page. Fetch the HTML and extract the
+  /// first bilibili / b23.tv URL so it can be routed in-app.
+  static Future<String?> parseShareLandingUrl(String url) async {
+    try {
+      final response = await Request.dio.get<String>(
+        url,
+        options: Options(
+          responseType: ResponseType.plain,
+          extra: {'account': AnonymousAccount()},
+        ),
+      );
+      final html = response.data;
+      if (html == null || html.isEmpty) return null;
+      final unescaped = html
+          .replaceAll(r'\/', '/')
+          .replaceAll('&amp;', '&')
+          .replaceAll(r'\u0026', '&');
+      final match = RegExp(
+        r'https?://(?:[a-zA-Z0-9-]+\.)?(?:bilibili\.(?:com|cn|tv)|b23\.tv)/[^\s"'
+        "'"
+        r'<>\\]+',
+      ).firstMatch(unescaped);
+      final target = match?.group(0);
+      if (kDebugMode) debugPrint('shareLandingUrl: $target');
+      return target;
+    } catch (_) {
+      return null;
+    }
+  }
+
   // 匹配url路由跳转
   static Future<void> matchUrlPush(
     String pathSegment,
