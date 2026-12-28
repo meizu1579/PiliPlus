@@ -160,7 +160,7 @@ abstract final class PushNotificationService {
         _taskName,
         frequency: const Duration(minutes: 15),
         constraints: Constraints(networkType: NetworkType.connected),
-        existingWorkPolicy: ExistingWorkPolicy.keep,
+        existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
       );
       if (GStorage.setting.get(SettingBoxKey.pushRealtimeMode) == true) {
         await startRealtime();
