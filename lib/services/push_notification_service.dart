@@ -3,12 +3,14 @@ import 'dart:io';
 import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/permission_handler.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:get/get.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:workmanager/workmanager.dart';
@@ -163,6 +165,15 @@ abstract final class PushNotificationService {
     if (!Platform.isAndroid) return;
     try {
       await Permission.notification.request();
+      // Notification taps must land on the specific dynamic/message,
+      // not just open the app. Register the tap handler in the main
+      // isolate and consume the payload when a tap cold-started us.
+      final plugin = FlutterLocalNotificationsPlugin();
+      await _initPlugin(plugin);
+      final launch = await plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp ?? false) {
+        _handlePayload(launch!.notificationResponse?.payload);
+      }
       // Refresh the cookie the background isolate will use.
       final cookies = await Accounts.main.cookieJar.loadForRequest(
         Uri.parse('https://api.bilibili.com'),
@@ -195,14 +206,60 @@ abstract final class PushNotificationService {
   /// realtime-mode notification.
   static (String, String)? lastShown;
 
-  static Future<void> _show(String title, String body) async {
-    lastShown = (title, body);
-    final plugin = FlutterLocalNotificationsPlugin();
+  static Future<void> _initPlugin(
+    FlutterLocalNotificationsPlugin plugin,
+  ) async {
     await plugin.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('ic_notification_icon'),
       ),
+      onDidReceiveNotificationResponse: (response) =>
+          _handlePayload(response.payload),
     );
+  }
+
+  /// Route a notification tap to its target: `dyn:<id>` opens that
+  /// exact dynamic, `dynlist` the dynamics tab, `msg:<kind>` the
+  /// matching message page. Retries briefly on cold start until the
+  /// navigator exists; in a background isolate it simply gives up
+  /// (the tap intent is delivered to the main isolate).
+  static Future<void> _handlePayload(
+    String? payload, [
+    int attempt = 0,
+  ]) async {
+    if (payload == null || payload.isEmpty) return;
+    if (Get.key.currentState == null) {
+      if (attempt >= 20) return;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      return _handlePayload(payload, attempt + 1);
+    }
+    try {
+      if (payload.startsWith('dyn:')) {
+        final id = payload.substring(4);
+        if (id.isNotEmpty) await PageUtils.pushDynFromId(id: id);
+      } else if (payload == 'dynlist') {
+        await Get.toNamed('/dynamics');
+      } else if (payload.startsWith('msg:')) {
+        const routes = {
+          'reply': '/replyMe',
+          'at': '/atMe',
+          'like': '/likeMe',
+          'sys_msg': '/sysMsg',
+        };
+        final route = routes[payload.substring(4)];
+        if (route != null) await Get.toNamed(route);
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> _show(
+    String title,
+    String body, {
+    String? payload,
+  }) async {
+    lastShown = (title, body);
+    final plugin = FlutterLocalNotificationsPlugin();
+    await _initPlugin(plugin);
     // Unique id per notification: several new dynamics/messages found in
     // one round must stack, not overwrite each other.
     _notificationSeq = (_notificationSeq + 1) % 1000;
@@ -213,6 +270,7 @@ abstract final class PushNotificationService {
       id: id,
       title: title,
       body: body,
+      payload: payload,
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
@@ -371,7 +429,8 @@ abstract final class PushNotificationService {
           final title = _str(item['title']);
           await _show(
             title.isEmpty ? 'B站系统消息' : title,
-            _clip(content.isEmpty ? '点击打开 PiliPlus 查看' : content),
+            _clip(content.isEmpty ? '点击查看系统消息' : content),
+            payload: 'msg:sys_msg',
           );
           shown++;
         }
@@ -410,7 +469,8 @@ abstract final class PushNotificationService {
         }
         await _show(
           title,
-          _clip(body.isEmpty ? '点击打开 PiliPlus 查看' : body),
+          _clip(body.isEmpty ? '点击查看消息' : body),
+          payload: 'msg:$kind',
         );
         shown++;
       }
@@ -460,11 +520,16 @@ abstract final class PushNotificationService {
         // specific title/body. (Cap only guards a huge backlog.)
         for (final item in fresh.take(20).toList().reversed) {
           final (title, body) = _dynamicText(item);
-          await _show(title, body);
+          final dynId = item['id_str']?.toString() ?? '';
+          await _show(
+            title,
+            body,
+            payload: dynId.isEmpty ? 'dynlist' : 'dyn:$dynId',
+          );
         }
         if (fresh.length > 20) {
           final rest = fresh.skip(20).map((e) => _dynamicText(e).$1).join('、');
-          await _show('还有 ${fresh.length - 20} 条新动态', rest);
+          await _show('还有 ${fresh.length - 20} 条新动态', rest, payload: 'dynlist');
         }
       }
     } catch (_) {}
@@ -492,9 +557,17 @@ abstract final class PushNotificationService {
           // as a fallback when the detail endpoint fails.
           final shown = await _showMessageDetails(dio, cookie, e.key, delta);
           if (!shown) {
-            await _show('B站${e.value}消息', '新增 $delta 条，点击打开 PiliPlus 查看');
+            await _show(
+              'B站${e.value}消息',
+              '新增 $delta 条，点击查看',
+              payload: 'msg:${e.key}',
+            );
           } else if (delta > 20) {
-            await _show('还有 ${delta - 20} 条${e.value}消息', '点击打开 PiliPlus 查看全部');
+            await _show(
+              '还有 ${delta - 20} 条${e.value}消息',
+              '点击查看全部',
+              payload: 'msg:${e.key}',
+            );
           }
         }
       }
